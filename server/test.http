@@ -1,0 +1,29 @@
+# Get a new game.
+GET http://localhost:3001/api/game/new
+###
+
+# Guess a letter.
+POST http://localhost:3001/api/game/guess-letter
+Content-Type: application/json
+
+{
+  "letter": "H"
+}
+###
+
+# Guess a vowel.
+POST http://localhost:3001/api/game/guess-vowel
+Content-Type: application/json
+
+{
+  "vowel": "I"
+}
+###
+
+# Guess the full phrase.
+POST http://localhost:3001/api/game/guess-phrase
+Content-Type: application/json
+
+{
+  "phrase": "TIME FLIES WHEN YOU ARE HAVING FUN"
+}

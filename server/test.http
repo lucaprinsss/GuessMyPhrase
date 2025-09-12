@@ -27,3 +27,41 @@ Content-Type: application/json
 {
   "phrase": "TIME FLIES WHEN YOU ARE HAVING FUN"
 }
+###
+
+# Login
+POST http://localhost:3001/api/sessions
+content-type: application/json
+
+{
+  "email": "user4@polito.it",
+  "password": "password"
+}
+###
+
+## Checking if user is still logged-in.
+GET http://localhost:3001/api/sessions/current
+###
+
+## Execute Log Out.
+DELETE http://localhost:3001/api/sessions/current
+###
+
+# Login con credenziali mancanti (dovrebbe fallire)
+POST http://localhost:3001/api/sessions
+content-type: application/json
+
+{
+  "email": "user4@polito.it"
+}
+###
+
+# Login con credenziali errate (dovrebbe fallire)
+POST http://localhost:3001/api/sessions
+content-type: application/json
+
+{
+  "email": "utente_non_esistente@example.com",
+  "password": "password_sbagliata"
+}
+###

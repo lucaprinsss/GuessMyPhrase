@@ -56,6 +56,39 @@ export const getUserById = (id) => {
   });
 };
 
+export const getUserCoinsByEmail = (email) => {
+  return new Promise((resolve, reject) => {
+    const sql = 'SELECT coins FROM users WHERE email = ?';
+    db.get(sql, [email], (err, row) => {
+      if (err) { 
+        reject(err); 
+      }
+      else if (row === undefined) { 
+        resolve(false);     //resolve({error: 'User not found!'}); 
+      }
+      else {
+        const coins = row.coins;
+        resolve(coins);
+      }
+    });
+  });
+};
+
+export const updateUserCoins = (email, newCoins) => {
+  return new Promise((resolve, reject) => {
+    const sql = 'UPDATE users SET coins = ? WHERE email = ?'
+    db.run(sql, [newCoins, email], function (err) {
+      if (err) { 
+        reject(err); 
+      }
+      else {
+        resolve(true);
+      }
+    });
+  });
+};
+
+
 export const getPhrase = (id) => {
   return new Promise((resolve, reject) => {
     const sql = 'SELECT * FROM phrases WHERE id = ?';

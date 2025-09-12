@@ -7,7 +7,7 @@ POST http://localhost:3001/api/game/guess-letter
 Content-Type: application/json
 
 {
-  "letter": "H"
+  "letter": "R"
 }
 ###
 
@@ -27,6 +27,10 @@ Content-Type: application/json
 {
   "phrase": "TIME FLIES WHEN YOU ARE HAVING FUN"
 }
+###
+
+# Abandon the current game.
+DELETE http://localhost:3001/api/game
 ###
 
 # Login

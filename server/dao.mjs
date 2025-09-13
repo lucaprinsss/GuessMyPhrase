@@ -29,7 +29,6 @@ export const getUser = (email, password) => {
             else
               resolve(user);
           } catch (error) {
-            console.error('Errore durante la verifica della password:', error);
             resolve(false);
           }
         });
@@ -103,6 +102,56 @@ export const getPhrase = (id) => {
         const phrase = {id: row.id, text: row.text};
         resolve(phrase);
       }
+    });
+  });
+};
+
+export const incrementGamePlayed = (email) => {
+  return new Promise((resolve, reject) => {
+    // Create a unique session ID for this update to avoid duplicate increments
+    const updateSessionId = `game_${email}_${Date.now()}`;
+    
+    // Check if we've recently incremented this user's game count (within the last 2 seconds)
+    // This prevents double increments from React's StrictMode
+    if (global.recentGameIncrements && global.recentGameIncrements[email]) {
+      const lastIncrement = global.recentGameIncrements[email];
+      const now = Date.now();
+      if (now - lastIncrement < 2000) { // 2 seconds
+        // Skip this increment as it's likely a duplicate
+        resolve(true);
+        return;
+      }
+    }
+    
+    // First get the current value
+    const sqlGet = 'SELECT gamePlayed FROM users WHERE email = ?';
+    db.get(sqlGet, [email], (err, row) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      if (row === undefined) {
+        resolve(false);
+        return;
+      }
+      
+      // Increment the current value
+      const currentGamesPlayed = row.gamePlayed || 0;
+      const newGamesPlayed = currentGamesPlayed + 1;
+      
+      // Update with the new value
+      const sqlUpdate = 'UPDATE users SET gamePlayed = ? WHERE email = ?';
+      db.run(sqlUpdate, [newGamesPlayed, email], function(err) {
+        if (err) {
+          reject(err);
+        } else {
+          // Store the fact that we've just incremented this user's game count
+          if (!global.recentGameIncrements) global.recentGameIncrements = {};
+          global.recentGameIncrements[email] = Date.now();
+          
+          resolve(true);
+        }
+      });
     });
   });
 };

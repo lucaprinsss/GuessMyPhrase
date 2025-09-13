@@ -5,7 +5,7 @@ import dayjs from 'dayjs';
 import passport from 'passport';
 import LocalStrategy from 'passport-local';
 import session from 'express-session';
-import { getUser, getUserCoinsByEmail, updateUserCoins, getPhrase } from './dao.mjs';
+import { getUser, getUserCoinsByEmail, updateUserCoins, getPhrase, incrementGamePlayed } from './dao.mjs';
 import { letterCosts } from './costForLetters.mjs';
 
 
@@ -24,14 +24,19 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 
-// Configurazione della sessiones
+// Session configuration
 app.use(session({
   secret: 'Your secret key',
-  resave: false,
-  saveUninitialized: false,
+  resave: true,  // Save session on each request
+  saveUninitialized: true,  // Save empty sessions too
+  cookie: {
+    sameSite: 'lax',  // Important for security and consistency
+    secure: false,    // In production with HTTPS should be true
+    maxAge: 1000 * 60 * 60 * 24  // 24 hours
+  }
 }));
 
-// Inizializzazione passport
+// Passport initialization
 app.use(passport.initialize());
 app.use(passport.session());
 
@@ -44,7 +49,7 @@ passport.use(new LocalStrategy(
     try {
       const user = await getUser(email, password);
       if(!user)
-        return cb(null, false, 'Email o password non corretti.');
+        return cb(null, false, 'Wrong email or password');
         
       return cb(null, user);
     } catch (err) {
@@ -67,8 +72,6 @@ const isLoggedIn = (req, res, next) => {
   }
   return res.status(401).json({error: 'Not authorized'});
 }
-
-let activeGames = new Map();
 
 // function to create the phrase with guessed letters and underscores
 const emptyPhrase = (phrase, guessedLetters) => {
@@ -94,10 +97,13 @@ const isGameEndedForEmail = async (email) => {
 
   const game = activeGames.get(email);
   if (game.startingTime.isBefore(dayjs().subtract(1, 'minute'))) {
-    const coins = await getUserCoinsByEmail(email);
-    const newCoins = coins - 20;
-    if (newCoins < 0) newCoins = 0;
-    await updateUserCoins(email, newCoins);
+    // Deduct 20 coins for game expiration from in-memory tracking
+    game.coins -= 20;
+    if (game.coins < 0) game.coins = 0;
+    
+    // Update the database with final coin count
+    await updateUserCoins(email, game.coins);
+    
     activeGames.delete(email);
     return true;
   }
@@ -116,12 +122,23 @@ const isGameEndedForSession = (sessionID) => {
   return false;
 };
 
-//Funzione per terminare una partita, non c'è penalità per i loggati
+//Funzione per terminare una partita, aggiornando i coins per gli utenti loggati
 const abandonGame = async (key) => {
   if (!activeGames.has(key)) return true;
+  
+  // Update the database with final coin count for authenticated users
+  // The key will be an email for authenticated users
+  const game = activeGames.get(key);
+  if (game && game.coins !== undefined) {
+    await updateUserCoins(key, game.coins);
+  }
+  
   activeGames.delete(key);
   return true;
 };
+
+let activeGames = new Map();
+
 
 /* ROUTES */
 
@@ -141,6 +158,9 @@ app.get('/api/game/new', async (req, res) => {
       }
       phraseId = Math.floor(Math.random() * 2) + 4; // Genera 4 o 5
       gameKey = req.user.email; // Usa l'email come chiave
+      
+      // Increment the games played counter for authenticated users
+      await incrementGamePlayed(req.user.email);
     } else {
       // Utente non autenticato: frasi con ID da 1 a 3
       phraseId = Math.floor(Math.random() * 3) + 1; // Genera 1, 2 o 3
@@ -152,12 +172,28 @@ app.get('/api/game/new', async (req, res) => {
       res.status(500).json({ error: 'Internal server error' });
       return;
     } else {
-      activeGames.set(gameKey, {
+      // Prima di aggiungere una nuova partita, rimuoviamo eventuali partite esistenti per la stessa chiave
+      if (activeGames.has(gameKey)) {
+        activeGames.delete(gameKey);
+      }
+      
+      // Create new game object with initial state
+      const gameObj = {
         solution: phrase.text,
         startingTime: dayjs(),
         guessedLetters: [],
         vowelsGuessed: false
-      });
+      };
+      
+      // Add coins tracking for authenticated users
+      if (req.isAuthenticated()) {
+        const currentCoins = await getUserCoinsByEmail(req.user.email);
+        gameObj.coins = currentCoins;
+        gameObj.initialCoins = currentCoins; // Keep track of starting coins for comparison
+      }
+      
+      activeGames.set(gameKey, gameObj);
+      
       const text = emptyPhrase(phrase.text, []);
       res.json({ text });
     }
@@ -171,10 +207,11 @@ app.post('/api/game/guess-letter', async (req, res) => {
   try {  
     // Determina la chiave del gioco in base allo stato di autenticazione
     const gameKey = req.isAuthenticated() ? req.user.email : req.sessionID;
+    
     const game = activeGames.get(gameKey);
     
     if (!game) {
-      res.status(404).json({ error: 'Game not found' });
+      res.status(404).json({ error: 'Game not found. Start a new game.' });
       return;
     }
 
@@ -197,28 +234,47 @@ app.post('/api/game/guess-letter', async (req, res) => {
       return;
     }
 
-    if(req.isAuthenticated()) {
-      // Controlla se l'utente ha abbastanza monete
-      const coins = await getUserCoinsByEmail(req.user.email);
-      if (coins < letterCosts.get(letter.toUpperCase())) {
+    // Define upperLetter before using it
+    const upperLetter = letter.toUpperCase();
+
+    // Handle authenticated users with in-memory coin tracking
+    if (req.isAuthenticated()) {
+      // Check if the letter is in the solution
+      const letterInSolution = game.solution.includes(upperLetter);
+      const letterCost = letterCosts.get(upperLetter) || 0;
+      
+      // Calculate cost (double if incorrect)
+      const costToDeduct = letterInSolution ? letterCost : (2 * letterCost);
+      
+      // Check if user has enough coins
+      if (game.coins < letterCost) {
         res.status(403).json({ error: 'Not enough coins' });
         return;
-      } else {
-        if (game.solution.includes(letter.toUpperCase())) {
-          const newCoins = coins - letterCosts.get(letter.toUpperCase());
-          await updateUserCoins(req.user.email, newCoins);
-        } else {
-          let newCoins = coins - (2 * letterCosts.get(letter.toUpperCase()));
-          if (newCoins < 0) newCoins = 0;
-          await updateUserCoins(req.user.email, newCoins);
-        }
       }
+      
+      // Update coins in game state
+      game.coins -= costToDeduct;
+      if (game.coins < 0) game.coins = 0;
+      
+      // Update game state
+      game.guessedLetters.push(upperLetter);
+      const text = emptyPhrase(game.solution, game.guessedLetters);
+      
+      // Return updated state to client
+      res.json({ 
+        text, 
+        coins: game.coins, 
+        correct: letterInSolution 
+      });
+      return;
     }
 
-    const upperLetter = letter.toUpperCase();
+    // If user is not authenticated
     game.guessedLetters.push(upperLetter);
     const text = emptyPhrase(game.solution, game.guessedLetters);
-    res.json({ text });
+    // Include the correct flag for non-authenticated users too
+    const correct = game.solution.includes(upperLetter);
+    res.json({ text, correct });
   } catch (error) {
     res.status(500).json({ error: 'Internal server error' });
   }
@@ -226,17 +282,16 @@ app.post('/api/game/guess-letter', async (req, res) => {
 
 //POST /api/game/guess-vowel
 app.post('/api/game/guess-vowel', async (req, res) => {
-  try {    
+  try {
     // Determina la chiave del gioco in base allo stato di autenticazione
     const gameKey = req.isAuthenticated() ? req.user.email : req.sessionID;
+    
     const game = activeGames.get(gameKey);
     
     if (!game) {
-      res.status(404).json({ error: 'Game not found' });
+      res.status(404).json({ error: 'Game not found. Start a new game.' });
       return;
-    }
-
-    if (req.isAuthenticated()) {
+    }    if (req.isAuthenticated()) {
       if(await isGameEndedForEmail(req.user.email)) {
         res.status(400).json({ error: 'Game expired' });
         return;
@@ -259,22 +314,33 @@ app.post('/api/game/guess-vowel', async (req, res) => {
       res.status(400).json({ error: 'Invalid vowel' });
       return;
     }
+    
+    // Definisci upperVowel prima di usarlo
+    const upperVowel = vowel.toUpperCase();
 
     if(req.isAuthenticated()) {
       // Controlla se l'utente ha abbastanza monete
-      const coins = await getUserCoinsByEmail(req.user.email);
-      if (coins < 10) {
+      const vowelCost = 10;
+      
+      if (game.coins < vowelCost) {
         res.status(403).json({ error: 'Not enough coins' });
         return;
-      } else {
-        // Deduce le monete per la lettera indovinata
-        let newCoins = coins - 10;
-        if (newCoins < 0) newCoins = 0;
-        await updateUserCoins(req.user.email, newCoins);
       }
+      
+      // Update coins in game state
+      game.coins -= vowelCost;
+      if (game.coins < 0) game.coins = 0;
+      
+      game.guessedLetters.push(upperVowel);
+      game.vowelsGuessed = true;
+      const text = emptyPhrase(game.solution, game.guessedLetters);
+      
+      // Includi le monete aggiornate nella risposta
+      res.json({ text, coins: game.coins });
+      return;
     }
 
-    const upperVowel = vowel.toUpperCase();
+    // Se l'utente non è autenticato
     game.guessedLetters.push(upperVowel);
     game.vowelsGuessed = true;
     const text = emptyPhrase(game.solution, game.guessedLetters);
@@ -289,10 +355,11 @@ app.post('/api/game/guess-phrase', async (req, res) => {
   try {
     // Determina la chiave del gioco in base allo stato di autenticazione
     const gameKey = req.isAuthenticated() ? req.user.email : req.sessionID;
+    
     const game = activeGames.get(gameKey);
     
     if (!game) {
-      res.status(404).json({ error: 'Game not found' });
+      res.status(404).json({ error: 'Game not found. Start a new game.' });
       return;
     }
 
@@ -316,16 +383,31 @@ app.post('/api/game/guess-phrase', async (req, res) => {
     }
     const upperPhrase = phrase.toUpperCase();
     if (upperPhrase === game.solution) {
-      res.json({ correct: true, text: game.solution });
       if (req.isAuthenticated()) {
-        // Se l'utente ha vinto, aggiunge 100 monete
-        const coins = await getUserCoinsByEmail(req.user.email);
-        const newCoins = coins + 100;
-        await updateUserCoins(req.user.email, newCoins);
+        // If the user wins, add 100 coins to the in-memory tracking
+        game.coins += 100;
+        
+        // Update the database with final coin count
+        await updateUserCoins(req.user.email, game.coins);
+        
+        // Include the updated coins in the response
+        res.json({ correct: true, text: game.solution, coins: game.coins });
+        activeGames.delete(gameKey);
+      } else {
+        res.json({ correct: true, text: game.solution });
+        activeGames.delete(gameKey);
       }
-      activeGames.delete(gameKey);
     } else {
-      res.json({ correct: false, text: emptyPhrase(game.solution, game.guessedLetters) });
+      if (req.isAuthenticated()) {
+        // If the user is authenticated, send the current coins with the response
+        res.json({ 
+          correct: false, 
+          text: emptyPhrase(game.solution, game.guessedLetters),
+          coins: game.coins
+        });
+      } else {
+        res.json({ correct: false, text: emptyPhrase(game.solution, game.guessedLetters) });
+      }
     }
   } catch (error) {
     res.status(500).json({ error: 'Internal server error' });
@@ -334,12 +416,15 @@ app.post('/api/game/guess-phrase', async (req, res) => {
 
 //DELETE /api/game
 app.delete('/api/game', async (req, res) => {
+  // Determina la chiave del gioco in base allo stato di autenticazione
+  const gameKey = req.isAuthenticated() ? req.user.email : req.sessionID;
+  
   if (req.isAuthenticated()) {
     await isGameEndedForEmail(req.user.email);
     //if the game is not ended, user abandons it without penalty
     abandonGame(req.user.email);
   } else {
-    abandonGame(req.sessionID);
+    abandonGame(gameKey);
   }
   res.end()
 });
@@ -349,7 +434,7 @@ app.post('/api/sessions', function(req, res, next) {
   // Verifica che siano presenti email e password
   const { email, password } = req.body;
   if (!email || !password) {
-    return res.status(400).json({ error: 'Email e password sono richiesti' });
+    return res.status(400).json({ error: 'Wrong email or password' });
   }
   
   passport.authenticate('local', (err, user, info) => {
@@ -357,7 +442,7 @@ app.post('/api/sessions', function(req, res, next) {
       return next(err);
     if (!user) {
       // display wrong login messages
-      return res.status(401).json({ error: info });
+      return res.status(401).json({ error: 'Wrong email or password' });
     }
     // success, perform the login
     req.login(user, async (err) => {
@@ -398,7 +483,7 @@ app.delete('/api/sessions/current', async (req, res) => {
 
 // activate the server
 app.listen(port, () => {
-  console.log(`Server listening at http://localhost:${port}`);
+  // Server started
 });
 
 

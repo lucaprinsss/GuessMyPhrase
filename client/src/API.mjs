@@ -10,13 +10,18 @@ export const startNewGame = async () => {
     });
     
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      // Estraiamo i dettagli dell'errore dal server quando possibile
+      try {
+        const errorData = await response.json();
+        throw new Error(`Server error: ${errorData.error || response.statusText} (Status: ${response.status})`);
+      } catch (jsonError) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
     }
     
     const data = await response.json();
     return data;
   } catch (error) {
-    console.error('Error starting new game:', error);
     throw error;
   }   
 };
@@ -31,13 +36,18 @@ export const guessLetter = async (letter) => {
     });
     
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      // Estraiamo i dettagli dell'errore dal server quando possibile
+      try {
+        const errorData = await response.json();
+        throw new Error(`Server error: ${errorData.error || response.statusText} (Status: ${response.status})`);
+      } catch (jsonError) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
     }
     
     const data = await response.json();
     return data;
   } catch (error) {
-    console.error('Error guessing letter:', error);
     throw error;
   }
 };
@@ -52,13 +62,42 @@ export const guessPhrase = async (phrase) => {
     });
     
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      // Estraiamo i dettagli dell'errore dal server quando possibile
+      try {
+        const errorData = await response.json();
+        throw new Error(`Server error: ${errorData.error || response.statusText} (Status: ${response.status})`);
+      } catch (jsonError) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
     }
     
     const data = await response.json();
     return data;
   } catch (error) {
-    console.error('Error guessing phrase:', error);
+    throw error;
+  }
+};
+
+export const abandonGame = async () => {
+  try {
+    const response = await fetch(`${SERVER_URL}/api/game`, {
+      method: 'DELETE',
+      headers: {'Content-Type': 'application/json'},
+      credentials: 'include'
+    });
+    
+    if (!response.ok) {
+      // Estraiamo i dettagli dell'errore dal server quando possibile
+      try {
+        const errorData = await response.json();
+        throw new Error(`Server error: ${errorData.error || response.statusText} (Status: ${response.status})`);
+      } catch (jsonError) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+    }
+    
+    return true;
+  } catch (error) {
     throw error;
   }
 };
@@ -73,13 +112,94 @@ export const guessVowel = async (vowel) => {
     });
     
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      // Estraiamo i dettagli dell'errore dal server quando possibile
+      try {
+        const errorData = await response.json();
+        throw new Error(`Server error: ${errorData.error || response.statusText} (Status: ${response.status})`);
+      } catch (jsonError) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
     }
     
     const data = await response.json();
     return data;
   } catch (error) {
-    console.error('Error guessing vowel:', error);
     throw error;
+  }
+};
+
+// Funzioni per la gestione dell'autenticazione
+export const login = async (credentials) => {
+  try {
+    const response = await fetch(`${SERVER_URL}/api/sessions`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      credentials: 'include',
+      body: JSON.stringify(credentials)
+    });
+    
+    if (!response.ok) {
+      // Estrazione errori dettagliati dal server
+      try {
+        const errorData = await response.json();
+        
+        // Handle the case where error is a string (from passport authentication)
+        if (response.status === 401) {
+          throw new Error("Wrong email or password");
+        } else {
+          throw new Error(`${errorData.error || response.statusText}`);
+        }
+      } catch (jsonError) {
+        if (response.status === 401) {
+          throw new Error("Wrong email or password");
+        } else {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+      }
+    }
+    
+    const user = await response.json();
+    return user;
+  } catch (error) {
+    throw error;
+  }
+};
+
+export const logout = async () => {
+  try {
+    const response = await fetch(`${SERVER_URL}/api/sessions/current`, {
+      method: 'DELETE',
+      credentials: 'include'
+    });
+    
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    
+    return true;
+  } catch (error) {
+    throw error;
+  }
+};
+
+export const getCurrentUser = async () => {
+  try {
+    const response = await fetch(`${SERVER_URL}/api/sessions/current`, {
+      credentials: 'include'
+    });
+    
+    if (response.ok) {
+      const user = await response.json();
+      return user;
+    } else {
+      // Se lo stato è 401, l'utente non è autenticato (comportamento normale)
+      if (response.status === 401) {
+        return null;
+      }
+      // Altri errori dovrebbero essere gestiti
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+  } catch (error) {
+    return null; // Restituisce null in caso di errore di rete
   }
 };

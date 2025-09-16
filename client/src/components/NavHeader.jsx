@@ -19,9 +19,7 @@ function NavHeader() {
         >
           Guess My Phrase
         </Navbar.Brand>
-        <Navbar.Collapse className="justify-content-end">
-          <UserInfo />
-        </Navbar.Collapse>
+        <UserInfo />
       </Container>
     </Navbar>
   );

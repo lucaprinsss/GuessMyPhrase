@@ -1,11 +1,12 @@
 import sqlite from 'sqlite3';
 import crypto from 'crypto';
 
-//apertura connessione al database
+//open the database
 const db = new sqlite.Database('db.sqlite', (err) => {
   if (err) throw err;
 });
 
+//get user by email and password
 export const getUser = (email, password) => {
   return new Promise((resolve, reject) => {
     const sql = 'SELECT * FROM users WHERE email = ?';
@@ -19,7 +20,7 @@ export const getUser = (email, password) => {
       else {
         const user = {id: row.id, email: row.email, name: row.name, coins: row.coins};
         
-        // Verifica della password usando hash e salt
+        //verify password
         crypto.scrypt(password, row.salt, 32, function(err, hashedPassword) {
           if (err) reject(err);
           
@@ -37,6 +38,7 @@ export const getUser = (email, password) => {
   });
 };
 
+//get user by id
 export const getUserById = (id) => {
   return new Promise((resolve, reject) => {
     const sql = 'SELECT * FROM users WHERE id = ?';
@@ -45,7 +47,7 @@ export const getUserById = (id) => {
         reject(err); 
       }
       else if (row === undefined) { 
-        resolve(false);     //resolve({error: 'User not found!'}); 
+        resolve(false);
       }
       else {
         const user = {id: row.id, email: row.email, name: row.name, coins: row.coins};
@@ -55,6 +57,7 @@ export const getUserById = (id) => {
   });
 };
 
+//get user coins by email
 export const getUserCoinsByEmail = (email) => {
   return new Promise((resolve, reject) => {
     const sql = 'SELECT coins FROM users WHERE email = ?';
@@ -63,7 +66,7 @@ export const getUserCoinsByEmail = (email) => {
         reject(err); 
       }
       else if (row === undefined) { 
-        resolve(false);     //resolve({error: 'User not found!'}); 
+        resolve(false);
       }
       else {
         const coins = row.coins;
@@ -73,6 +76,7 @@ export const getUserCoinsByEmail = (email) => {
   });
 };
 
+//update user coins by email
 export const updateUserCoins = (email, newCoins) => {
   return new Promise((resolve, reject) => {
     const sql = 'UPDATE users SET coins = ? WHERE email = ?'
@@ -87,7 +91,7 @@ export const updateUserCoins = (email, newCoins) => {
   });
 };
 
-
+//get phrase by id
 export const getPhrase = (id) => {
   return new Promise((resolve, reject) => {
     const sql = 'SELECT * FROM phrases WHERE id = ?';
@@ -106,24 +110,21 @@ export const getPhrase = (id) => {
   });
 };
 
+//increment the number of games played by the logged-in user
 export const incrementGamePlayed = (email) => {
   return new Promise((resolve, reject) => {
-    // Create a unique session ID for this update to avoid duplicate increments
     const updateSessionId = `game_${email}_${Date.now()}`;
     
-    // Check if we've recently incremented this user's game count (within the last 2 seconds)
-    // This prevents double increments from React's StrictMode
+    //check if we have recently incremented the game number for this user, to handle re-rendering issues
     if (global.recentGameIncrements && global.recentGameIncrements[email]) {
       const lastIncrement = global.recentGameIncrements[email];
       const now = Date.now();
-      if (now - lastIncrement < 2000) { // 2 seconds
-        // Skip this increment as it's likely a duplicate
+      if (now - lastIncrement < 2000) {
         resolve(true);
         return;
       }
     }
     
-    // First get the current value
     const sqlGet = 'SELECT gamePlayed FROM users WHERE email = ?';
     db.get(sqlGet, [email], (err, row) => {
       if (err) {
@@ -135,17 +136,14 @@ export const incrementGamePlayed = (email) => {
         return;
       }
       
-      // Increment the current value
       const currentGamesPlayed = row.gamePlayed || 0;
       const newGamesPlayed = currentGamesPlayed + 1;
       
-      // Update with the new value
       const sqlUpdate = 'UPDATE users SET gamePlayed = ? WHERE email = ?';
       db.run(sqlUpdate, [newGamesPlayed, email], function(err) {
         if (err) {
           reject(err);
         } else {
-          // Store the fact that we've just incremented this user's game count
           if (!global.recentGameIncrements) global.recentGameIncrements = {};
           global.recentGameIncrements[email] = Date.now();
           

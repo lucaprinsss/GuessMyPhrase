@@ -8,37 +8,28 @@ function Home() {
   const navigate = useNavigate();
   const { user, updateUserData } = useUser();
   
-  // Check if user is logged in and has no coins
   const hasNoCoins = user && user.coins <= 0;
 
-  // Abandon any active game when returning to home
-  // and synchronize user coins if logged in
-  // Executed only when the component mounts
+  //when user go on homepage, abandon game if any and update user data
   useEffect(() => {
     let isMounted = true;
     
     async function syncHomeData() {
       try {
-        // First abandon any active game
         await abandonGame();
         
-        // Then, if the user is logged in, synchronize coins
-        // But only if the component is still mounted
         if (user && isMounted) {
           await updateUserData();
         }
       } catch (error) {
-        // Silently handle error
       }
     }
-    
     syncHomeData();
     
-    // Cleanup function
     return () => {
       isMounted = false;
     };
-  }, []); // Empty dependency array, executed only on mount
+  }, []); //empty dependency array to run only once on mount
 
   const handleNewGame = () => {
     navigate('/game/new');
@@ -48,8 +39,8 @@ function Home() {
     <Container className="mt-5">
       <Row className="justify-content-center">
         <Col md={8} className="text-center">
-          <h2 className="mb-4">Welcome to Guess My Phrase!</h2>
-          <p className="mb-4">Try to guess the hidden phrase before the time runs out.</p>
+          <h2 className="mb-3">Welcome to Guess My Phrase!</h2>
+          <p className="mb-3">Try to guess the hidden phrase before the time runs out.</p>
           
           {hasNoCoins && user && (
             <div className="alert alert-warning mb-3">

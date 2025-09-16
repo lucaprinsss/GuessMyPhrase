@@ -8,15 +8,14 @@ import session from 'express-session';
 import { getUser, getUserCoinsByEmail, updateUserCoins, getPhrase, incrementGamePlayed } from './dao.mjs';
 import { letterCosts } from './costForLetters.mjs';
 
-
-// init express
+//init express
 const app = new express();
 const port = 3001;
 
-// middleware
+//middleware
 app.use(express.json());
 app.use(morgan('dev'));
-// set up and enable CORS
+//set up and enable CORS
 const corsOptions = {
   origin: 'http://localhost:5173',
   optionsSuccessStatus: 200,
@@ -24,19 +23,19 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 
-// Session configuration
+//session configuration
 app.use(session({
   secret: 'Your secret key',
-  resave: true,  // Save session on each request
-  saveUninitialized: true,  // Save empty sessions too
+  resave: true, 
+  saveUninitialized: true,
   cookie: {
-    sameSite: 'lax',  // Important for security and consistency
-    secure: false,    // In production with HTTPS should be true
-    maxAge: 1000 * 60 * 60 * 24  // 24 hours
+    sameSite: 'lax',
+    secure: false,
+    maxAge: 1000 * 60 * 60 * 24  //24 hours
   }
 }));
 
-// Passport initialization
+//passport initialization
 app.use(passport.initialize());
 app.use(passport.session());
 
@@ -61,11 +60,11 @@ passport.serializeUser(function (user, cb) {
   cb(null, user);
 });
 
-passport.deserializeUser(function (user, cb) { // this user is id + email + name
+passport.deserializeUser(function (user, cb) {
   return cb(null, user);
-  // if needed, we can do extra check here (e.g., double check that the user is still in the database, etc.)
 });
 
+//middleware not used at the moment
 //const isLoggedIn = (req, res, next) => {
 //  if(req.isAuthenticated()) {
 //    return next();
@@ -73,7 +72,7 @@ passport.deserializeUser(function (user, cb) { // this user is id + email + name
 //  return res.status(401).json({error: 'Not authorized'});
 //}
 
-// function to create the phrase with guessed letters and underscores
+//create the phrase with guessed letters and underscores
 const emptyPhrase = (phrase, guessedLetters) => {
   let result = '';
   phrase = phrase.toUpperCase();
@@ -91,17 +90,17 @@ const emptyPhrase = (phrase, guessedLetters) => {
   return result;
 };
 
-// Funzione per controllare se il gioco precedente è terminato per un utente loggato
+//check if the previous game has ended for logged-in users
 const isGameEndedForEmail = async (email) => {
   if (!activeGames.has(email)) return true;
 
   const game = activeGames.get(email);
   if (game.startingTime.isBefore(dayjs().subtract(1, 'minute'))) {
-    // Deduct 20 coins for game expiration from in-memory tracking
+    //20 coins penalty
     game.coins -= 20;
     if (game.coins < 0) game.coins = 0;
-    
-    // Update the database with final coin count
+
+    //update the database with final coin count
     await updateUserCoins(email, game.coins);
     
     activeGames.delete(email);
@@ -110,7 +109,7 @@ const isGameEndedForEmail = async (email) => {
   return false;
 };
 
-// Funzione per controllare se il gioco precedente è terminato
+//check if the previous game has ended for non-logged-in users
 const isGameEndedForSession = (sessionID) => {
   if (!activeGames.has(sessionID)) return true;
 
@@ -122,12 +121,10 @@ const isGameEndedForSession = (sessionID) => {
   return false;
 };
 
-//Funzione per terminare una partita, aggiornando i coins per gli utenti loggati
+//abbandon the game
 const abandonGame = async (key) => {
   if (!activeGames.has(key)) return true;
-  
-  // Update the database with final coin count for authenticated users
-  // The key will be an email for authenticated users
+
   const game = activeGames.get(key);
   if (game && game.coins !== undefined) {
     await updateUserCoins(key, game.coins);
@@ -149,22 +146,19 @@ app.get('/api/game/new', async (req, res) => {
     let gameKey;
     
     if (req.isAuthenticated()) {
-      // Utente autenticato: frasi con ID 4 e 5 (in futuro da 4 a 23)
       await isGameEndedForEmail(req.user.email);
       const currentCoins = await getUserCoinsByEmail(req.user.email);
       if (currentCoins <= 0) {
         res.status(403).json({ error: 'Not enough coins to start a new game' });
         return;
       }
-      phraseId = Math.floor(Math.random() * 2) + 4; // Genera 4 o 5
+      phraseId = Math.floor(Math.random() * 20) + 4; //from 4 to 23 for logged users)
       gameKey = req.user.email; // Usa l'email come chiave
       
-      // Increment the games played counter for authenticated users
       await incrementGamePlayed(req.user.email);
     } else {
-      // Utente non autenticato: frasi con ID da 1 a 3
-      phraseId = Math.floor(Math.random() * 3) + 1; // Genera 1, 2 o 3
-      gameKey = req.sessionID; // Usa l'ID di sessione come chiave
+      phraseId = Math.floor(Math.random() * 3) + 1; //from 1 to 3 for non-logged users
+      gameKey = req.sessionID;
     }
     
     const phrase = await getPhrase(phraseId);
@@ -172,12 +166,10 @@ app.get('/api/game/new', async (req, res) => {
       res.status(500).json({ error: 'Internal server error' });
       return;
     } else {
-      // Prima di aggiungere una nuova partita, rimuoviamo eventuali partite esistenti per la stessa chiave
       if (activeGames.has(gameKey)) {
         activeGames.delete(gameKey);
       }
-      
-      // Create new game object with initial state
+
       const gameObj = {
         solution: phrase.text,
         startingTime: dayjs(),
@@ -185,11 +177,11 @@ app.get('/api/game/new', async (req, res) => {
         vowelsGuessed: false
       };
       
-      // Add coins tracking for authenticated users
+      //if user is logged in, add coins to the game object
       if (req.isAuthenticated()) {
         const currentCoins = await getUserCoinsByEmail(req.user.email);
         gameObj.coins = currentCoins;
-        gameObj.initialCoins = currentCoins; // Keep track of starting coins for comparison
+        gameObj.initialCoins = currentCoins;
       }
       
       activeGames.set(gameKey, gameObj);
@@ -205,7 +197,7 @@ app.get('/api/game/new', async (req, res) => {
 //POST /api/game/guess-letter
 app.post('/api/game/guess-letter', async (req, res) => {
   try {  
-    // Determina la chiave del gioco in base allo stato di autenticazione
+    //the key depends on whether the user is logged in or not
     const gameKey = req.isAuthenticated() ? req.user.email : req.sessionID;
     
     const game = activeGames.get(gameKey);
@@ -221,7 +213,7 @@ app.post('/api/game/guess-letter', async (req, res) => {
         return;
       }
     } else {
-      if(await isGameEndedForSession(req.sessionID)) {
+      if(isGameEndedForSession(req.sessionID)) {
         res.status(400).json({ error: 'Game expired' });
         return;
       }
@@ -234,33 +226,31 @@ app.post('/api/game/guess-letter', async (req, res) => {
       return;
     }
 
-    // Define upperLetter before using it
     const upperLetter = letter.toUpperCase();
 
-    // Handle authenticated users with in-memory coin tracking
     if (req.isAuthenticated()) {
-      // Check if the letter is in the solution
+      //check if the letter is in the solution
       const letterInSolution = game.solution.includes(upperLetter);
       const letterCost = letterCosts.get(upperLetter) || 0;
       
-      // Calculate cost (double if incorrect)
+      //calculate cost (double if incorrect)
       const costToDeduct = letterInSolution ? letterCost : (2 * letterCost);
       
-      // Check if user has enough coins
+      //check if user has enough coins
       if (game.coins < letterCost) {
         res.status(403).json({ error: 'Not enough coins' });
         return;
       }
       
-      // Update coins in game state
+      //update coins in game state
       game.coins -= costToDeduct;
       if (game.coins < 0) game.coins = 0;
       
-      // Update game state
+      //update game state
       game.guessedLetters.push(upperLetter);
       const text = emptyPhrase(game.solution, game.guessedLetters);
       
-      // Return updated state to client
+      //return updated state to client
       res.json({ 
         text, 
         coins: game.coins, 
@@ -269,10 +259,9 @@ app.post('/api/game/guess-letter', async (req, res) => {
       return;
     }
 
-    // If user is not authenticated
     game.guessedLetters.push(upperLetter);
     const text = emptyPhrase(game.solution, game.guessedLetters);
-    // Include the correct flag for non-authenticated users too
+
     const correct = game.solution.includes(upperLetter);
     res.json({ text, correct });
   } catch (error) {
@@ -283,7 +272,7 @@ app.post('/api/game/guess-letter', async (req, res) => {
 //POST /api/game/guess-vowel
 app.post('/api/game/guess-vowel', async (req, res) => {
   try {
-    // Determina la chiave del gioco in base allo stato di autenticazione
+    //the key depends on whether the user is logged in or not
     const gameKey = req.isAuthenticated() ? req.user.email : req.sessionID;
     
     const game = activeGames.get(gameKey);
@@ -315,11 +304,10 @@ app.post('/api/game/guess-vowel', async (req, res) => {
       return;
     }
     
-    // Definisci upperVowel prima di usarlo
     const upperVowel = vowel.toUpperCase();
 
     if(req.isAuthenticated()) {
-      // Controlla se l'utente ha abbastanza monete
+      //chek if user has enough coins
       const vowelCost = 10;
       
       if (game.coins < vowelCost) {
@@ -327,7 +315,7 @@ app.post('/api/game/guess-vowel', async (req, res) => {
         return;
       }
       
-      // Update coins in game state
+      //update coins in game state
       game.coins -= vowelCost;
       if (game.coins < 0) game.coins = 0;
       
@@ -335,12 +323,10 @@ app.post('/api/game/guess-vowel', async (req, res) => {
       game.vowelsGuessed = true;
       const text = emptyPhrase(game.solution, game.guessedLetters);
       
-      // Includi le monete aggiornate nella risposta
       res.json({ text, coins: game.coins });
       return;
     }
 
-    // Se l'utente non è autenticato
     game.guessedLetters.push(upperVowel);
     game.vowelsGuessed = true;
     const text = emptyPhrase(game.solution, game.guessedLetters);
@@ -353,7 +339,6 @@ app.post('/api/game/guess-vowel', async (req, res) => {
 //POST /api/game/guess-phrase
 app.post('/api/game/guess-phrase', async (req, res) => {
   try {
-    // Determina la chiave del gioco in base allo stato di autenticazione
     const gameKey = req.isAuthenticated() ? req.user.email : req.sessionID;
     
     const game = activeGames.get(gameKey);
@@ -369,7 +354,7 @@ app.post('/api/game/guess-phrase', async (req, res) => {
         return;
       }
     } else {
-      if(await isGameEndedForSession(req.sessionID)) {
+      if(isGameEndedForSession(req.sessionID)) {
         res.status(400).json({ error: 'Game expired' });
         return;
       }
@@ -384,13 +369,11 @@ app.post('/api/game/guess-phrase', async (req, res) => {
     const upperPhrase = phrase.toUpperCase();
     if (upperPhrase === game.solution) {
       if (req.isAuthenticated()) {
-        // If the user wins, add 100 coins to the in-memory tracking
+        //if the user wins, add 100 coins
         game.coins += 100;
-        
-        // Update the database with final coin count
         await updateUserCoins(req.user.email, game.coins);
         
-        // Include the updated coins in the response
+        //include the final coin count in the response to check client correctness
         res.json({ correct: true, text: game.solution, coins: game.coins });
         activeGames.delete(gameKey);
       } else {
@@ -399,7 +382,6 @@ app.post('/api/game/guess-phrase', async (req, res) => {
       }
     } else {
       if (req.isAuthenticated()) {
-        // If the user is authenticated, send the current coins with the response
         res.json({ 
           correct: false, 
           text: emptyPhrase(game.solution, game.guessedLetters),
@@ -416,22 +398,37 @@ app.post('/api/game/guess-phrase', async (req, res) => {
 
 //DELETE /api/game
 app.delete('/api/game', async (req, res) => {
-  // Determina la chiave del gioco in base allo stato di autenticazione
   const gameKey = req.isAuthenticated() ? req.user.email : req.sessionID;
   
-  if (req.isAuthenticated()) {
-    await isGameEndedForEmail(req.user.email);
-    //if the game is not ended, user abandons it without penalty
-    abandonGame(req.user.email);
-  } else {
-    abandonGame(gameKey);
+  const game = activeGames.get(gameKey);
+  
+  if (!game) {
+    return res.status(200).end();
   }
-  res.end()
+
+  const solution = game.solution;
+
+  if (req.isAuthenticated()) {
+    if(await isGameEndedForEmail(req.user.email)) {
+      //the game is expired, we return the solution
+      return res.status(200).json({ solution: solution });
+    }
+    //abandon the game
+    await abandonGame(req.user.email);
+  } else {
+    if(isGameEndedForSession(req.sessionID)) {
+      //the game is expired, we return the solution
+      return res.status(200).json({ solution: solution });
+    }
+    await abandonGame(gameKey);
+  }
+  
+  //game abandoned normally
+  return res.status(200).end();
 });
 
 // POST /api/sessions
 app.post('/api/sessions', function(req, res, next) {
-  // Verifica che siano presenti email e password
   const { email, password } = req.body;
   if (!email || !password) {
     return res.status(400).json({ error: 'Wrong email or password' });
@@ -441,16 +438,14 @@ app.post('/api/sessions', function(req, res, next) {
     if (err)
       return next(err);
     if (!user) {
-      // display wrong login messages
       return res.status(401).json({ error: 'Wrong email or password' });
     }
-    // success, perform the login
+    //login successful
     req.login(user, async (err) => {
       if (err)
         return next(err);
 
-      await isGameEndedForEmail(req.user.email); // Controlla se il gioco precedente è terminato
-      // req.user contains the authenticated user, we send all the user info back
+      await isGameEndedForEmail(req.user.email);
       return res.status(201).json(req.user);
     });
   })(req, res, next);
@@ -460,7 +455,6 @@ app.post('/api/sessions', function(req, res, next) {
 app.get('/api/sessions/current', async (req, res) => {
   if(req.isAuthenticated()) {
     await isGameEndedForEmail(req.user.email);
-    // Restituisci solo le informazioni necessarie dell'utente
     const coins = await getUserCoinsByEmail(req.user.email);
     const { id, email, name } = req.user;
     res.json({ id, email, name, coins });
@@ -471,19 +465,32 @@ app.get('/api/sessions/current', async (req, res) => {
 
 // DELETE /api/session/current
 app.delete('/api/sessions/current', async (req, res) => {
-  if(req.isAuthenticated()) {
-    await isGameEndedForEmail(req.user.email);
-    //if the game is not ended, user abandons it without penalty
-    abandonGame(req.user.email);
+  try {
+    const sessionID = req.sessionID;
+    
+    if(req.isAuthenticated()) {
+      const email = req.user.email;
+      
+      if(!isGameEndedForEmail(email)) {
+        await abandonGame(email);
+      }
+
+    } else {
+      await abandonGame(sessionID);
+    }
+    
+    req.logout(() => {
+      res.status(200).end();
+    });
+  } catch (error) {
+    console.error('Error during logout:', error);
+    res.status(500).json({ error: 'Error during logout' });
   }
-  req.logout(() => {
-    res.end();
-  });
 });
 
-// activate the server
+//activate the server
 app.listen(port, () => {
-  // Server started
+  //server started
 });
 
 

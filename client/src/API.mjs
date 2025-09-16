@@ -96,6 +96,17 @@ export const abandonGame = async () => {
       }
     }
     
+    // If the response has content (solution), parse it
+    if (response.headers.get('content-type')?.includes('application/json')) {
+      try {
+        const data = await response.json();
+        return data;
+      } catch (e) {
+        // If parsing fails, just return true as before
+        return true;
+      }
+    }
+    
     return true;
   } catch (error) {
     throw error;
@@ -153,7 +164,7 @@ export const login = async (credentials) => {
         if (response.status === 401) {
           throw new Error("Wrong email or password");
         } else {
-          throw new Error(`HTTP error! status: ${response.status}`);
+          throw new Error(`${errorData.error || response.statusText}`);
         }
       }
     }

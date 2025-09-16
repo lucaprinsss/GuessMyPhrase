@@ -27,10 +27,9 @@ function Login() {
     try {
       await login(loginData);
       
-      // Update user data in the context
+      //update user data in the context
       await updateUserData();
       
-      // Redirect to home
       navigate('/');
     } catch (error) {
       setError(error.message || 'An error occurred during login');

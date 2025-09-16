@@ -7,6 +7,9 @@ import { useUser } from '../contexts/UserContext.jsx';
 function Home() {
   const navigate = useNavigate();
   const { user, updateUserData } = useUser();
+  
+  // Check if user is logged in and has no coins
+  const hasNoCoins = user && user.coins <= 0;
 
   // Abandon any active game when returning to home
   // and synchronize user coins if logged in
@@ -47,8 +50,21 @@ function Home() {
         <Col md={8} className="text-center">
           <h2 className="mb-4">Welcome to Guess My Phrase!</h2>
           <p className="mb-4">Try to guess the hidden phrase before the time runs out.</p>
-          <Button variant="primary" size="lg" onClick={handleNewGame} className="mb-4">
-            Start New Game
+          
+          {hasNoCoins && user && (
+            <div className="alert alert-warning mb-3">
+              You don't have enough coins to start a new game. Login with a different account or play as a guest.
+            </div>
+          )}
+          
+          <Button 
+            variant="primary" 
+            size="lg" 
+            onClick={handleNewGame} 
+            className="mb-4"
+            disabled={hasNoCoins}
+          >
+            {hasNoCoins ? "Not Enough Coins" : "Start New Game"}
           </Button>
           
           <div className="rules-section mt-3 p-4 bg-light rounded">

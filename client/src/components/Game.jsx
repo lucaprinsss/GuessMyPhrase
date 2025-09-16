@@ -5,18 +5,22 @@ import { letterCosts } from '../costForLetters.mjs';
 import { useUser } from '../contexts/UserContext.jsx';
 import { useNavigate } from 'react-router-dom';
 
+/**
+ * Game component that handles the main gameplay for "Guess My Phrase"
+ * Manages game state, letter guessing, phrase guessing, and user interactions
+ */
 function Game() {
   const navigate = useNavigate();
   const { user, updateUserData, updateUserCoins } = useUser();
   const [phrase, setPhrase] = useState('');
   const [gameStarted, setGameStarted] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [timeLeft, setTimeLeft] = useState(59);
+  const [timeLeft, setTimeLeft] = useState(60);
   const [guessInput, setGuessInput] = useState('');
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('');
   const [vowelUsed, setVowelUsed] = useState(false);
-  const [guessedLetters, setGuessedLetters] = useState([]); // Array per tenere traccia delle lettere già indovinate
+  const [guessedLetters, setGuessedLetters] = useState([]); // Array to track already guessed letters
 
   // Fetch game data on component mount
   useEffect(() => {
@@ -34,7 +38,7 @@ function Game() {
         if (isMounted) {
           setPhrase(data.text);
           setGameStarted(true);
-          setTimeLeft(59);
+          setTimeLeft(60);
           setMessage('');
           setVowelUsed(false);
           setGuessedLetters([]); // Reset guessed letters
@@ -44,8 +48,18 @@ function Game() {
         }
       } catch (error) {
         if (isMounted) {
-          setMessage(`Failed to start a new game: ${error.message}`);
-          setMessageType('danger');
+          // If the problem is lack of coins, redirect to the home page
+          if (error.message && error.message.includes("Not enough coins")) {
+            setMessage("You don't have enough coins to start a new game.");
+            setMessageType('danger');
+            // Short timeout to allow the user to see the message before redirecting
+            setTimeout(() => {
+              navigate('/');
+            }, 1500);
+          } else {
+            setMessage(`Failed to start a new game: ${error.message}`);
+            setMessageType('danger');
+          }
         }
       } finally {
         if (isMounted) {
@@ -108,6 +122,11 @@ function Game() {
     };
   }, [gameStarted, user, updateUserCoins]);
 
+  /**
+   * Handles consonant letter guessing
+   * Processes the guess, updates the game state, and manages coin transactions for logged-in users
+   * @param {string} letter - The consonant letter being guessed
+   */
   const handleGuessLetter = async (letter) => {
     // Convert letter to uppercase for consistency
     const upperLetter = letter.toUpperCase();
@@ -130,16 +149,10 @@ function Game() {
         // Add the letter to the array of guessed letters
         setGuessedLetters(prev => [...prev, upperLetter]);
         
-        // For non-logged users, no need to deduct coins,
-        // but we can display if the letter was correct or not
-        if (data.correct === false) {
-          setMessage('Letter not present in the phrase!');
-          setMessageType('warning');
-        } else {
-          // Reset any previous error message on success
-          if (message && messageType === 'danger') {
-            setMessage('');
-          }
+        // For non-logged users, we don't show any message for incorrect letters
+        // They can tell by looking at the grid and seeing that no letters appeared
+        if (message && messageType === 'danger') {
+          setMessage('');
         }
       } catch (error) {
         // Show detailed error message
@@ -153,15 +166,14 @@ function Game() {
     const cost = letterCosts.get(upperLetter) || 0;
     
     try {
-      // Update coins on client side (subtracting)
-      updateUserCoins(-cost);
-      
       const data = await guessLetter(upperLetter);
       setPhrase(data.text);
       
-      // If the letter is not correct (not present in the phrase), subtract the cost again
-      if (data.correct === false) {
-        updateUserCoins(-cost); // Subtract another cost for the incorrect letter
+      // Apply appropriate cost based on whether the letter is correct
+      if (data.correct === true) {
+        updateUserCoins(-cost);
+      } else {
+        updateUserCoins(-(2*cost));
       }
       
       // Add the letter to the array of guessed letters
@@ -172,15 +184,16 @@ function Game() {
         setMessage('');
       }
     } catch (error) {
-      // In case of error, restore the coins
-      updateUserCoins(cost);
-      
-      // Show detailed error message
       setMessage(`${error.message}`);
       setMessageType('danger');
     }
   };
 
+  /**
+   * Handles vowel guessing
+   * Allows one vowel per game, costs 10 coins for logged-in users
+   * @param {string} vowel - The vowel being guessed
+   */
   const handleGuessVowel = async (vowel) => {
     // Convert vowel to uppercase for consistency
     const upperVowel = vowel.toUpperCase();
@@ -222,31 +235,34 @@ function Game() {
         setMessageType('danger');
       }
       return;
-    }
-    
-    try {
-      // Update coins on client side (subtracting)
-      updateUserCoins(-vowelCost);
-      
-      const data = await guessVowel(upperVowel);
-      setPhrase(data.text);
-      setVowelUsed(true);
-      // Add the vowel to the array of guessed letters
-      setGuessedLetters(prev => [...prev, upperVowel]);
-      
-      // Reset any previous error message on success
-      if (message && messageType === 'danger') {
-        setMessage('');
+    } else {
+      try {
+        // Update coins on client side (subtracting)
+        updateUserCoins(-vowelCost);
+        
+        const data = await guessVowel(upperVowel);
+        setPhrase(data.text);
+        setVowelUsed(true);
+        // Add the vowel to the array of guessed letters
+        setGuessedLetters(prev => [...prev, upperVowel]);
+        
+        // Reset any previous error message on success
+        if (message && messageType === 'danger') {
+          setMessage('');
+        }
+      } catch (error) {
+        setMessage(`${error.message}`);
+        setMessageType('danger');
       }
-    } catch (error) {
-      // In case of error, restore the coins
-      updateUserCoins(vowelCost);
-      
-      setMessage(`${error.message}`);
-      setMessageType('danger');
     }
   };
 
+  /**
+   * Handles entire phrase guessing
+   * Processes form submission for guessing the complete phrase
+   * Awards 100 coins for correct guesses from logged-in users
+   * @param {Event} e - The form submission event
+   */
   const handleGuessPhrase = async (e) => {
     e.preventDefault();
     
@@ -276,8 +292,8 @@ function Game() {
           updateUserData();
         }
       } else {
-        setMessage('Incorrect guess. Try again!');
-        setMessageType('warning');
+        // Just clear the input for incorrect phrase guesses without showing a message
+        // The user will understand it was incorrect because nothing changes in the phrase display
       }
       setGuessInput('');
       // Reset any previous error message on success
@@ -290,7 +306,10 @@ function Game() {
     }
   };
   
-  // Handle abandoning the game and returning to home
+  /**
+   * Handles abandoning the current game
+   * Calls the API to abandon the game and navigates back to home
+   */
   const handleAbandonGame = async () => {
     try {
       setLoading(true);
@@ -305,7 +324,10 @@ function Game() {
     }
   };
   
-  // Handle starting a new game
+  /**
+   * Handles starting a new game
+   * Abandons any existing game and initializes a new one
+   */
   const handleStartNewGame = async () => {
     try {
       setLoading(true);
@@ -317,6 +339,7 @@ function Game() {
       setGameStarted(true);
       setTimeLeft(59);
       setMessage('');
+      setGuessInput('');
       setVowelUsed(false);
       setGuessedLetters([]);
       updateUserData();
@@ -328,7 +351,10 @@ function Game() {
     }
   };
   
-  // Handle returning to home
+  /**
+   * Handles returning to the home page
+   * Abandons any active game before navigating
+   */
   const handleReturnHome = async () => {
     try {
       // First abandon any existing game
@@ -365,7 +391,7 @@ function Game() {
           <Row className="mb-3">
             <Col className="d-flex justify-content-between align-items-center">
               <h4>Time left: {timeLeft} seconds</h4>
-              {/* Show game control buttons based on game state */}
+              {/* Game control buttons based on current game state */}
               {(gameStarted && timeLeft > 0) ? (
                 <Button 
                   variant="outline-danger" 
@@ -374,22 +400,20 @@ function Game() {
                   Abandon Game
                 </Button>
               ) : (
-                timeLeft === 0 && (
-                  <div className="d-flex gap-2">
-                    <Button 
-                      variant="success" 
-                      onClick={handleStartNewGame}
-                    >
-                      New Game
-                    </Button>
-                    <Button 
-                      variant="primary" 
-                      onClick={handleReturnHome}
-                    >
-                      Home
-                    </Button>
-                  </div>
-                )
+                <div className="d-flex gap-2">
+                  {(user.coins > 0) && (<Button 
+                    variant="success" 
+                    onClick={handleStartNewGame}
+                  >
+                    New Game
+                  </Button>)}
+                  <Button 
+                    variant="primary" 
+                    onClick={handleReturnHome}
+                  >
+                    Home
+                  </Button>
+                </div>
               )}
             </Col>
           </Row>
@@ -399,7 +423,7 @@ function Game() {
               <h4 className="mb-3">Phrase to Guess:</h4>
               <div className="phrase-grid text-center mb-3" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center' }}>
                 {phrase.split(' ').map((word, wordIndex) => (
-                  <div key={`word-${wordIndex}`} style={{ display: 'inline-flex', margin: '0 0.5rem 0.5rem 0' }}>
+                  <div key={`word-${wordIndex}`} style={{ display: 'inline-flex', margin: '0 1.5rem 0.8rem 0' }}>
                     {word.split('').map((char, charIndex) => (
                       <span 
                         key={`char-${wordIndex}-${charIndex}`} 
@@ -421,10 +445,6 @@ function Game() {
                     ))}
                   </div>
                 ))}
-                {/* Aggiungiamo uno spazio vuoto per separare le parole visivamente */}
-                {phrase.includes(' ') && (
-                  <span style={{ width: '1rem' }}></span>
-                )}
               </div>
             </Col>
           </Row>
@@ -436,28 +456,30 @@ function Game() {
                 {['B', 'C', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 'N', 'P', 'Q', 'R', 'S', 'T', 'V', 'W', 'X', 'Y', 'Z'].map(letter => (
                   <Button
                     key={letter}
-                    variant={guessedLetters.includes(letter) ? "light" : "secondary"}
+                    variant={guessedLetters.includes(letter) || (user && user.coins < (letterCosts.get(letter))) ? "light" : "secondary"}
                     className="m-1 position-relative"
                     style={{ 
                       width: '40px', 
                       height: '40px',
-                      opacity: guessedLetters.includes(letter) ? 0.6 : 1
                     }}
                     onClick={() => handleGuessLetter(letter)}
-                    disabled={!gameStarted || timeLeft === 0 || guessedLetters.includes(letter)}
+                    disabled={!gameStarted || timeLeft === 0 || guessedLetters.includes(letter) || 
+                      (user && user.coins < (letterCosts.get(letter)))}
                   >
                     {letter}
-                    <Badge 
-                      bg="info" 
-                      className="position-absolute" 
-                      style={{ 
-                        top: '-8px', 
-                        right: '-8px', 
-                        fontSize: '0.7rem' 
-                      }}
-                    >
-                      {letterCosts.get(letter)}
-                    </Badge>
+                    {user && (
+                      <Badge 
+                        bg="info" 
+                        className="position-absolute" 
+                        style={{ 
+                          top: '-8px', 
+                          right: '-8px', 
+                          fontSize: '0.7rem' 
+                        }}
+                      >
+                        {letterCosts.get(letter)}
+                      </Badge>
+                    )}
                   </Button>
                 ))}
               </div>
@@ -475,20 +497,23 @@ function Game() {
                     className="m-1 position-relative"
                     style={{ width: '40px', height: '40px' }}
                     onClick={() => handleGuessVowel(vowel)}
-                    disabled={vowelUsed || !gameStarted || timeLeft === 0}
+                    disabled={vowelUsed || !gameStarted || timeLeft === 0 || 
+                      (user && user.coins < 10)}
                   >
                     {vowel}
-                    <Badge 
-                      bg="danger" 
-                      className="position-absolute" 
-                      style={{ 
-                        top: '-8px', 
-                        right: '-8px', 
-                        fontSize: '0.7rem' 
-                      }}
-                    >
-                      10
-                    </Badge>
+                    {user && (
+                      <Badge 
+                        bg="danger" 
+                        className="position-absolute" 
+                        style={{ 
+                          top: '-8px', 
+                          right: '-8px', 
+                          fontSize: '0.7rem' 
+                        }}
+                      >
+                        10
+                      </Badge>
+                    )}
                   </Button>
                 ))}
               </div>

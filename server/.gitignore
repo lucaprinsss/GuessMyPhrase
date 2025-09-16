@@ -3,3 +3,6 @@ node_modules
 Desktop.ini
 Thumbs.db
 package-lock.json
+
+#Private script to modify user coins for testing purposes
+updateCoins.mjs

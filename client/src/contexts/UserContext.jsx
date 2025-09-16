@@ -28,10 +28,15 @@ export function UserProvider({ children }) {
   // Function to update user coins locally
   const updateUserCoins = (amount) => {
     if (user) {
-      setUser(prevUser => ({
-        ...prevUser,
-        coins: prevUser.coins + amount
-      }));
+      setUser(prevUser => {
+        // Calculate new coin value
+        const newCoins = prevUser.coins + amount;
+        // Ensure coins don't go below zero
+        return {
+          ...prevUser,
+          coins: Math.max(0, newCoins)
+        };
+      });
     }
   };
 

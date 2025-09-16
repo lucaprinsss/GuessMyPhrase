@@ -212,13 +212,14 @@ function Game() {
   const handleGuessPhrase = async (e) => {
     e.preventDefault();
     
+    const guess = guessInput.trim().toUpperCase();
     //to avoid an empty guess
-    if(guessInput.trim() === '') {
+    if(guess=== '') {
       return;
     }
 
     try {
-      const data = await guessPhrase(guessInput);
+      const data = await guessPhrase(guess);
       
       if (data.correct) {
         setPhrase(data.text);

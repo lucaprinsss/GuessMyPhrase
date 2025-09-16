@@ -32,7 +32,7 @@ function Home() {
   }, []); //empty dependency array to run only once on mount
 
   const handleNewGame = () => {
-    navigate('/game/new');
+    navigate('/game');
   };
 
   return (

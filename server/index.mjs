@@ -137,7 +137,7 @@ const abandonGame = async (key) => {
 let activeGames = new Map();
 
 
-/* ROUTES */
+/* SERVER APIS */
 
 //GET /api/game/new
 app.get('/api/game/new', async (req, res) => {
@@ -152,8 +152,8 @@ app.get('/api/game/new', async (req, res) => {
         res.status(403).json({ error: 'Not enough coins to start a new game' });
         return;
       }
-      phraseId = Math.floor(Math.random() * 20) + 4; //from 4 to 23 for logged users)
-      gameKey = req.user.email; // Usa l'email come chiave
+      phraseId = Math.floor(Math.random() * 20) + 4; //from 4 to 23 for logged users
+      gameKey = req.user.email;
       
       await incrementGamePlayed(req.user.email);
     } else {
@@ -374,21 +374,21 @@ app.post('/api/game/guess-phrase', async (req, res) => {
         await updateUserCoins(req.user.email, game.coins);
         
         //include the final coin count in the response to check client correctness
-        res.json({ correct: true, text: game.solution, coins: game.coins });
+        res.json({ text: game.solution, correct: true , coins: game.coins });
         activeGames.delete(gameKey);
       } else {
-        res.json({ correct: true, text: game.solution });
+        res.json({ text: game.solution, correct: true });
         activeGames.delete(gameKey);
       }
     } else {
       if (req.isAuthenticated()) {
         res.json({ 
-          correct: false, 
           text: emptyPhrase(game.solution, game.guessedLetters),
+          correct: false, 
           coins: game.coins
         });
       } else {
-        res.json({ correct: false, text: emptyPhrase(game.solution, game.guessedLetters) });
+        res.json({ text: emptyPhrase(game.solution, game.guessedLetters), correct: false });
       }
     }
   } catch (error) {
@@ -427,7 +427,7 @@ app.delete('/api/game', async (req, res) => {
   return res.status(200).end();
 });
 
-// POST /api/sessions
+//POST /api/sessions
 app.post('/api/sessions', function(req, res, next) {
   const { email, password } = req.body;
   if (!email || !password) {
@@ -451,7 +451,7 @@ app.post('/api/sessions', function(req, res, next) {
   })(req, res, next);
 });
 
-// GET /api/sessions/current
+//GET /api/sessions/current
 app.get('/api/sessions/current', async (req, res) => {
   if(req.isAuthenticated()) {
     await isGameEndedForEmail(req.user.email);
@@ -463,7 +463,7 @@ app.get('/api/sessions/current', async (req, res) => {
   }
 });
 
-// DELETE /api/session/current
+//DELETE /api/session/current
 app.delete('/api/sessions/current', async (req, res) => {
   try {
     const sessionID = req.sessionID;

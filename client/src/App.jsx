@@ -13,7 +13,7 @@ function App() {
       <div className="container mt-4">
         <Routes>
           <Route path="/" element={<Home />} />
-          <Route path="/game/new" element={<Game />} />
+          <Route path="/game" element={<Game />} />
           <Route path="/login" element={<Login />} />
         </Routes>
       </div>
